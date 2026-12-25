@@ -1,1 +1,1 @@
-This is a AI Tutor Project
+This is a AI-Tutor GenAI PBL Project
