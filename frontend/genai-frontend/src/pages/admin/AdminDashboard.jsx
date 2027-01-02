@@ -1,6 +1,13 @@
+import { useEffect } from 'react'
+import { requireRole } from '../../api.js'
 import AdminNavbar from './AdminNavbar.jsx'
 import LearnerManagement from './LearnerManagement.jsx'
+import MaterialsManagement from './MaterialsManagement.jsx'
+import AdminCourses from './AdminCourses.jsx'
 import UiIcon from '../../components/UiIcon.jsx'
+import AdminProgress from './AdminProgress.jsx'
+import AdminProfile from './AdminProfile.jsx'
+import AdminQuizBank from './AdminQuizBank.jsx'
 
 const adminSections = [
   {
@@ -11,26 +18,33 @@ const adminSections = [
     action: 'Manage learners',
   },
   {
+    icon: 'book-open',
+    title: 'Quiz question bank',
+    description: 'Create and maintain course-aware assessment questions.',
+    path: '/admin/quizzes',
+    action: 'Manage quizzes',
+  },
+  {
+    icon: 'book-open',
+    title: 'Courses & instructors',
+    description: 'Create courses, assign instructors and manage availability.',
+    path: '/admin/courses',
+    action: 'Manage courses',
+  },
+  {
     icon: 'sparkles',
-    title: 'GenAI topics',
-    description: 'Review the learning topics planned for the platform.',
-    path: '/admin/topics',
-    action: 'View topics',
+    title: 'Learning materials',
+    description: 'Upload and manage the documents used by course RAG.',
+    path: '/admin/materials',
+    action: 'Manage materials',
   },
   {
     icon: 'chart',
     title: 'Learning progress',
-    description: 'Progress reporting will be available when connected.',
+    description: 'Review live learner, course, token and estimated cost metrics.',
     path: '/admin/progress',
     action: 'View progress',
   },
-]
-
-const genAITopics = [
-  'Large language models',
-  'Prompt design',
-  'Retrieval-augmented generation',
-  'AI agents',
 ]
 
 function AdminHome() {
@@ -49,13 +63,13 @@ function AdminHome() {
           <span className="admin-preview-icon">A</span>
           <span>
             <strong>Admin preview</strong>
-            <small>Frontend-only workspace</small>
+            <small>Backend-connected workspace</small>
           </span>
         </div>
       </section>
 
       <div className="admin-connection-note" role="status">
-        Backend connection is disabled. Changes are temporary and stay in this browser session.
+        Learner accounts, courses, materials, quizzes and usage reporting are connected to the backend.
       </div>
 
       <section className="admin-section-grid">
@@ -75,69 +89,14 @@ function AdminHome() {
   )
 }
 
-function AdminTopics() {
-  return (
-    <main className="workspace-page">
-      <section className="simple-workspace-heading">
-        <p className="workspace-kicker">CURRICULUM</p>
-        <h1>GenAI topics</h1>
-        <p>Topic editing will be connected when the content API is added.</p>
-      </section>
-      <section className="admin-topic-list">
-        {genAITopics.map((topic, index) => (
-          <article className="admin-topic-row" key={topic}>
-            <span className="admin-section-number">{String(index + 1).padStart(2, '0')}</span>
-            <h2>{topic}</h2>
-            <span className="admin-not-connected">Preview</span>
-          </article>
-        ))}
-      </section>
-    </main>
-  )
-}
-
-function AdminProgress() {
-  return (
-    <main className="workspace-page">
-      <section className="simple-workspace-heading">
-        <p className="workspace-kicker">REPORTING</p>
-        <h1>Learning progress</h1>
-        <p>Progress reporting is not connected in this frontend preview.</p>
-      </section>
-      <section className="empty-progress-card">
-        <h2>No live activity yet</h2>
-        <p>Learner activity and course completion data will appear here after backend integration.</p>
-      </section>
-    </main>
-  )
-}
-
-function AdminProfile() {
-  return (
-    <main className="workspace-page">
-      <section className="simple-workspace-heading">
-        <p className="workspace-kicker">ADMIN PROFILE</p>
-        <h1>Administrator profile</h1>
-        <p>Profile details are not loaded or stored in this frontend preview.</p>
-      </section>
-      <section className="profile-preview-card">
-        <div className="profile-preview-heading">
-          <span className="profile-preview-avatar">A</span>
-          <div>
-            <h2>Admin preview</h2>
-            <p>Connect an authentication service to show administrator account details.</p>
-          </div>
-        </div>
-      </section>
-    </main>
-  )
-}
-
 function AdminDashboard({ page = 'home' }) {
+  useEffect(() => { requireRole('admin') }, [])
   const content = {
     home: <AdminHome />,
     learners: <LearnerManagement />,
-    topics: <AdminTopics />,
+    courses: <AdminCourses />,
+    materials: <MaterialsManagement />,
+    quizzes: <AdminQuizBank />,
     progress: <AdminProgress />,
     profile: <AdminProfile />,
   }[page] || <AdminHome />

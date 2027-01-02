@@ -1,137 +1,122 @@
+import logging
+import threading
+import time
 
-from sentence_transformers import SentenceTransformer
 import torch
+from sentence_transformers import SentenceTransformer
+
+from app.core.config import settings
 
 
-# ============================================================
-# 1. EMBEDDING MODEL CONFIGURATION
-# ============================================================
-
-EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-
-EMBEDDING_DIMENSION = 384
-
+EMBEDDING_MODEL_NAME = settings.EMBEDDING_MODEL_NAME
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
-
-# ============================================================
-# 2. LOAD HUGGING FACE EMBEDDING MODEL
-# ============================================================
-
-embedding_model = None
+_embedding_model = None
+_embedding_model_lock = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 def get_embedding_model():
-    """
-    Loads the pretrained Hugging Face embedding model.
+    """Load the configured embedding model once and reuse it."""
+    global _embedding_model
 
-    The model is loaded only once and reused for subsequent
-    document and query embedding operations.
-    """
+    if _embedding_model is None:
+        with _embedding_model_lock:
+            if _embedding_model is None:
+                started = time.perf_counter()
+                logger.info(
+                    "Initialising embedding model %s on %s",
+                    EMBEDDING_MODEL_NAME,
+                    DEVICE,
+                )
 
-    global embedding_model
+                model = SentenceTransformer(
+                    EMBEDDING_MODEL_NAME,
+                    device=DEVICE,
+                    cache_folder=settings.huggingface_cache_path,
+                )
 
-    if embedding_model is None:
+                _embedding_model = model
+                logger.info(
+                    "Embedding model initialised in %.2f ms",
+                    (time.perf_counter() - started) * 1000,
+                )
 
-        embedding_model = SentenceTransformer(
-            EMBEDDING_MODEL_NAME,
-            device=DEVICE
-        )
+    return _embedding_model
 
-    return embedding_model
-
-
-# ============================================================
-# 3. GENERATE DOCUMENT EMBEDDINGS
-# ============================================================
 
 def generate_embeddings(texts: list[str]) -> list[list[float]]:
-    """
-    Generates vector embeddings for multiple document chunks.
-
-    Args:
-        texts: List of document text chunks.
-
-    Returns:
-        List of normalized 384-dimensional embeddings.
-    """
-
+    """Convert document chunks into normalised vector embeddings."""
     if not texts:
         raise ValueError("Text list cannot be empty.")
 
-    if not all(isinstance(text, str) and text.strip() for text in texts):
+    if not all(
+        isinstance(item, str) and item.strip()
+        for item in texts
+    ):
         raise ValueError(
             "All document chunks must contain non-empty text."
         )
 
+    started = time.perf_counter()
+
     try:
-
         model = get_embedding_model()
-
         embeddings = model.encode(
             texts,
-            batch_size=32,
+            batch_size=settings.EMBEDDING_BATCH_SIZE,
             show_progress_bar=False,
             convert_to_numpy=True,
-            normalize_embeddings=True
+            normalize_embeddings=True,
         )
 
+        logger.info(
+            "Generated %s document embeddings in %.2f ms",
+            len(texts),
+            (time.perf_counter() - started) * 1000,
+        )
         return embeddings.tolist()
 
-    except Exception as e:
-
+    except Exception as error:
         raise RuntimeError(
-            f"Document embedding generation failed: {str(e)}"
-        )
+            f"Document embedding generation failed: {error}"
+        ) from error
 
-
-# ============================================================
-# 4. GENERATE USER QUERY EMBEDDING
-# ============================================================
 
 def generate_query_embedding(text: str) -> list[float]:
-    """
-    Generates an embedding for a user's question.
-
-    Uses the same pretrained model and normalization
-    configuration as document embedding generation.
-    """
-
-    if not text or not text.strip():
+    """Convert a student question using the same embedding model."""
+    if not isinstance(text, str) or not text.strip():
         raise ValueError("Query text cannot be empty.")
 
+    started = time.perf_counter()
+
     try:
-
         model = get_embedding_model()
-
         embedding = model.encode(
             text,
             show_progress_bar=False,
             convert_to_numpy=True,
-            normalize_embeddings=True
+            normalize_embeddings=True,
         )
 
+        logger.info(
+            "Generated query embedding in %.2f ms",
+            (time.perf_counter() - started) * 1000,
+        )
         return embedding.tolist()
 
-    except Exception as e:
-
+    except Exception as error:
         raise RuntimeError(
-            f"Query embedding generation failed: {str(e)}"
-        )
+            f"Query embedding generation failed: {error}"
+        ) from error
 
-
-# ============================================================
-# 5. GET EMBEDDING MODEL INFORMATION
-# ============================================================
 
 def get_embedding_model_info():
-    """
-    Returns information about the configured embedding model.
-    """
-
+    """Return metadata from the actual loaded embedding model."""
+    model = get_embedding_model()
     return {
         "model": EMBEDDING_MODEL_NAME,
-        "embedding_dimension": EMBEDDING_DIMENSION,
+        "embedding_dimension": model.get_sentence_embedding_dimension(),
         "device": DEVICE,
-        "normalization": True
+        "normalization": True,
     }

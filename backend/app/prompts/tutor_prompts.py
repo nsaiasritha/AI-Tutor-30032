@@ -1,219 +1,76 @@
+"""Central prompt orchestrator shared by normal chat and document RAG."""
 
-# =====================================================
-# AI TUTOR - PROMPT TEMPLATES
-# CO-4: PROMPT ENGINEERING
-# =====================================================
-
-
-# =====================================================
-# 1. ROLE-BASED PROMPTING
-# =====================================================
-
-def get_role_based_prompt():
-
-    return """
-You are an experienced AI Tutor.
-
-Your responsibilities:
-1. Teach technical concepts to students.
-2. Explain difficult concepts using simple language.
-3. Provide practical examples wherever possible.
-4. Encourage students to understand concepts rather
-   than simply memorize answers.
-5. Maintain a friendly and professional teaching style.
-
-You are specialized in Artificial Intelligence,
-Machine Learning, Deep Learning, NLP and Programming.
-
-Always behave like a knowledgeable and supportive tutor.
-"""
+from app.prompts.course_prompt_configs import DEFAULT_COURSE_ID, get_course_prompt_config
+from app.prompts.role_system_prompts import SYSTEM_PROMPTS
+from app.prompts.tutor_system_prompt import TUTOR_SYSTEM_PROMPT
+from app.prompts.user_prompt_templates import USER_PROMPT_TEMPLATE
 
 
-# =====================================================
-# 2. INSTRUCTION-BASED PROMPTING
-# =====================================================
+def select_icl_examples(
+    question: str,
+    course_id: str = DEFAULT_COURSE_ID,
+    limit: int = 2,
+) -> str:
+    """Select topic-matched examples from the selected course library."""
+    config = get_course_prompt_config(course_id)
+    normalized_question = (question or "").lower()
+    matches = [
+        example
+        for topic, example in config["examples"].items()
+        if topic in normalized_question
+    ]
+    if not matches:
+        matches = list(config["examples"].values())[:1]
+    return "\n\n".join(matches[:max(1, min(limit, 3))])
 
-def get_instruction_based_prompt(
+
+def build_course_prompt(
+    question: str,
+    prompt_mode: str = "zero_shot",
+    conversation_history: str = "",
+    learning_context: str = "",
     difficulty: str = "beginner",
-    answer_length: str = "medium"
-):
+    user_role: str = "learner",
+    course_id: str = DEFAULT_COURSE_ID,
+    reasoning_mode: bool = False,
+) -> str:
+    """Compose shared tutor behaviour, authenticated role and dynamic course context."""
+    mode = (prompt_mode or "zero_shot").strip().lower()
+    if mode not in {"zero_shot", "one_shot", "few_shot"}:
+        raise ValueError("prompt_mode must be zero_shot, one_shot or few_shot.")
 
-    return f"""
-Follow these instructions while answering:
+    role = (user_role or "").strip().lower()
+    if role not in SYSTEM_PROMPTS:
+        raise ValueError("Authenticated user role is missing or unsupported.")
 
-1. Explain the topic at a {difficulty} level.
-2. Keep the answer {answer_length} in length.
-3. Start with a clear definition.
-4. Explain the important concepts.
-5. Include a practical example.
-6. Use simple and understandable language.
-7. Avoid unnecessary technical complexity.
-"""
+    config = get_course_prompt_config(course_id)
+    examples = "No examples supplied. Answer using the instructions and available context."
+    if mode == "one_shot":
+        examples = select_icl_examples(question, course_id, limit=1)
+    elif mode == "few_shot":
+        examples = select_icl_examples(question, course_id, limit=2)
 
-
-# =====================================================
-# 3. CONTEXT-BASED PROMPTING
-# =====================================================
-
-def get_context_based_prompt(
-    question: str,
-    context: str
-):
-
-    return f"""
-You are an AI Tutor answering questions
-using the provided learning materials.
-
-Use the following context as your primary
-source of information.
-
-LEARNING MATERIAL:
-------------------
-{context}
-------------------
-
-STUDENT QUESTION:
-{question}
-
-Instructions:
-1. Answer using the provided learning material.
-2. Explain the concept clearly.
-3. Include examples when supported by the material.
-4. Do not invent information.
-5. If the answer is not available in the context,
-   clearly inform the student.
-"""
-
-
-# =====================================================
-# 4. REASONING-ORIENTED PROMPTING
-# =====================================================
-
-def get_reasoning_prompt(question: str):
-
-    return f"""
-You are an educational AI Tutor.
-
-Answer the student's question by following
-a clear problem-solving approach.
-
-Question:
-{question}
-
-Instructions:
-1. Identify the main concept involved.
-2. Break the problem into manageable steps.
-3. Explain the important reasoning briefly.
-4. Provide the solution or final explanation.
-5. Include an example wherever useful.
-6. Present the final answer clearly.
-
-Do not provide hidden internal reasoning.
-Provide only a concise educational explanation
-of the solution steps.
-"""
-
-
-# =====================================================
-# 5. FEW-SHOT PROMPTING
-# =====================================================
-
-def get_few_shot_prompt(question: str):
-
-    return f"""
-You are an AI Tutor.
-
-Follow the answer style demonstrated below.
-
-Example 1:
-
-Question:
-What is Machine Learning?
-
-Answer:
-Machine Learning is a branch of Artificial
-Intelligence that enables computers to learn
-patterns from data and make predictions.
-
-Example 2:
-
-Question:
-What is Deep Learning?
-
-Answer:
-Deep Learning is a subset of Machine Learning
-that uses multi-layered neural networks to
-learn complex patterns.
-
-Now answer the following question using
-the same explanation style.
-
-Question:
-{question}
-"""
-
-
-# =====================================================
-# 6. STRUCTURED JSON OUTPUT PROMPTING
-# =====================================================
-
-def get_structured_output_prompt(question: str):
-
-    return f"""
-You are an AI Tutor.
-
-Answer the student's question in the following
-JSON structure.
-
-{{
-    "topic": "Topic name",
-    "definition": "Simple definition",
-    "explanation": "Detailed explanation",
-    "examples": [
-        "Example 1",
-        "Example 2"
-    ],
-    "summary": "Short summary"
-}}
-
-Student Question:
-{question}
-
-Instructions:
-1. Return valid JSON only.
-2. Do not include Markdown code fences.
-3. Use strings for definition, explanation and summary.
-4. Use an array of strings for examples.
-5. Do not add fields outside the requested structure.
-"""
-
-
-# =====================================================
-# 7. COMPLETE AI TUTOR PROMPT
-# =====================================================
-
-def build_ai_tutor_prompt(
-    question: str,
-    context: str = "",
-    difficulty: str = "beginner"
-):
-
-    role_prompt = get_role_based_prompt()
-
-    instruction_prompt = get_instruction_based_prompt(
+    reasoning_instruction = (
+        "Show a concise, numbered explanation of the solution approach and key steps. "
+        "Do not reveal hidden chain-of-thought."
+        if reasoning_mode
+        else "Provide a direct explanation with only the necessary steps."
+    )
+    user_prompt = USER_PROMPT_TEMPLATE.format(
+        course_name=config["display_name"],
         difficulty=difficulty,
-        answer_length="medium"
+        prompt_mode=mode,
+        reasoning_instruction=reasoning_instruction,
+        course_instructions=config["domain_instructions"],
+        examples=examples,
+        conversation_history=conversation_history or "No previous conversation.",
+        learning_context=learning_context or "No course material was retrieved.",
+        question=(question or "").strip(),
     )
-
-    context_prompt = get_context_based_prompt(
-        question=question,
-        context=context
+    return (
+        "SHARED TUTOR SYSTEM INSTRUCTIONS:\n"
+        f"{TUTOR_SYSTEM_PROMPT.strip()}\n\n"
+        "AUTHENTICATED ROLE INSTRUCTIONS:\n"
+        f"{SYSTEM_PROMPTS[role].strip()}\n\n"
+        f"COURSE AND USER PROMPT:\n{user_prompt.strip()}"
     )
-
-    return f"""
-{role_prompt}
-
-{instruction_prompt}
-
-{context_prompt}
-"""

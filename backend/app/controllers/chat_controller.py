@@ -9,9 +9,9 @@ from app.services.chat_service import process_chat
 logger = logging.getLogger(__name__)
 
 
-def chat_controller(chat_data: ChatRequest):
+def chat_controller(chat_data: ChatRequest, current_user: dict):
     try:
-        return process_chat(chat_data)
+        return process_chat(chat_data, current_user=current_user)
 
     except ValueError as error:
         logger.warning(
@@ -21,6 +21,12 @@ def chat_controller(chat_data: ChatRequest):
 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        ) from error
+
+    except PermissionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
             detail=str(error),
         ) from error
 

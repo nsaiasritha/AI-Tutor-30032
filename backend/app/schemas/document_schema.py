@@ -1,6 +1,9 @@
 
+from typing import Optional, Any, Literal
+
 from pydantic import BaseModel, Field
-from typing import Optional
+
+from app.core.config import settings
 
 
 class UploadedFileResult(BaseModel):
@@ -39,6 +42,20 @@ class DocumentListResponse(BaseModel):
 
 
 class RAGQuestionRequest(BaseModel):
+    user_id: str = Field(
+        ...,
+        min_length=1,
+        description="User ID is overwritten by the authenticated account; it is not used to select another user."
+    )
+
+    conversation_id: Optional[str] = Field(
+        default=None,
+        description="Existing document RAG conversation ID. "
+                    "If omitted, a new conversation will be created."
+    )
+
+    course_id: str = Field(..., min_length=1, max_length=100, description="ID of an active registered course accessible to the authenticated user.")
+
     question: str = Field(
         ...,
         min_length=1,
@@ -51,11 +68,21 @@ class RAGQuestionRequest(BaseModel):
     )
 
     top_k: int = Field(
-        default=3,
+        default=settings.RAG_DEFAULT_TOP_K,
         ge=1,
         le=10,
         description="Number of relevant chunks to retrieve (1–10)."
     )
+
+    prompt_mode: Literal["zero_shot", "one_shot", "few_shot"] = Field(
+        default="zero_shot",
+        description="zero_shot: no inserted examples; one_shot: one course-matched example; few_shot: multiple course-matched examples.",
+        examples=["zero_shot", "one_shot", "few_shot"],
+    )
+
+    reasoning_mode: bool = Field(default=False, description="Set true to request concise visible solution steps. Hidden chain-of-thought is never returned.", examples=[False, True])
+    response_format: Literal["text", "json"] = Field(default="text", description="text returns a normal tutor response; json returns validated structured JSON. The answer field is still a JSON string and clients should render Markdown when displaying text.", examples=["text", "json"])
+    enable_llm_judge: bool = Field(default=False, description="Set true to request an advisory second-model review; instructor verification remains required.", examples=[False, True])
 
 
 class RetrievedSource(BaseModel):
@@ -72,9 +99,12 @@ class RetrievedSource(BaseModel):
 
 class RAGQuestionResponse(BaseModel):
     success: bool
+    conversation_id: str
     question: str
     answer: str
     retrieved_chunks: int
     sources: list[RetrievedSource]
     model: str
     inference_latency_ms: float
+    structured_output: Optional[dict[str, Any]] = None
+    evaluation: Optional[dict[str, Any]] = None

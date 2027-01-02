@@ -9,8 +9,7 @@ from app.controllers.token_controller import (
 )
 
 router = APIRouter(
-    prefix="/tokenization",
-    tags=["Tokenization"]
+    prefix="/tokenization"
 )
 
 
@@ -18,7 +17,7 @@ router = APIRouter(
     "/",
     response_model=TokenizationResponse,
     summary="Perform text tokenization",
-    description="Tokenizes input text using Word, Character, BPE, WordPiece, Unigram, or SentencePiece tokenization."
-)
+    description="Provide text and select word, character, bpe, wordpiece or unigram. The response returns the tokens and token count. Tokenizer models may download on first use.",
+        tags=["Public - Tokenization"])
 def tokenize_text(request: TokenizationRequest):
     return tokenize_text_controller(request)

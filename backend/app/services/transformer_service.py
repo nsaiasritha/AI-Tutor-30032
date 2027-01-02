@@ -1,4 +1,18 @@
 
+"""
+Transformer Service
+
+Provides encoder-only, decoder-only and encoder-decoder transformer
+operations for the AI Tutor project.
+
+All model names and Hugging Face cache settings are read from the
+central application configuration.
+"""
+
+# =====================================================
+# 1. IMPORTS AND CONFIGURATION
+# =====================================================
+
 import logging
 import time
 from functools import lru_cache
@@ -11,17 +25,26 @@ from transformers import (
     AutoModelForSeq2SeqLM,
 )
 
+from app.core.config import settings
+
+
 logger = logging.getLogger(__name__)
 
+# Select GPU when available. Otherwise, use CPU.
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-BERT_MODEL_NAME = "bert-base-uncased"
-GPT2_MODEL_NAME = "gpt2"
-FLAN_T5_MODEL_NAME = "google/flan-t5-small"
-MT5_MODEL_NAME = "Gunal13/mt5-small-11lang"
+# Read model names from central configuration.
+BERT_MODEL_NAME = settings.BERT_MODEL_NAME
+GPT2_MODEL_NAME = settings.GPT2_MODEL_NAME
+FLAN_T5_MODEL_NAME = settings.FLAN_T5_MODEL_NAME
+MT5_MODEL_NAME = settings.MT5_MODEL_NAME
 
-MAX_INPUT_LENGTH = 512
-MAX_GENERATION_TOKENS = 100
+# Common input and generation limits.
+MAX_INPUT_LENGTH = settings.TRANSFORMER_MAX_INPUT_LENGTH
+MAX_GENERATION_TOKENS = settings.TRANSFORMER_MAX_GENERATION_TOKENS
+
+# Store downloaded Hugging Face models in the configured directory.
+MODEL_CACHE_DIR = str(settings.huggingface_cache_path)
 
 SUPPORTED_LANGUAGES = {
     "English",
@@ -40,75 +63,140 @@ SUPPORTED_LANGUAGES = {
 
 
 # =====================================================
-# LAZY MODEL LOADING
+# 2. LAZY MODEL LOADING
 # =====================================================
+
+# Models are loaded only when their corresponding operation is requested.
+# lru_cache prevents repeated downloads and model initialisation.
+
 
 @lru_cache(maxsize=1)
 def load_bert():
-    logger.info("Loading BERT: %s", BERT_MODEL_NAME)
+    """Load and cache the BERT tokenizer and encoder model."""
 
-    tokenizer = AutoTokenizer.from_pretrained(BERT_MODEL_NAME)
+    logger.info("Loading BERT model: %s", BERT_MODEL_NAME)
+    start_time = time.perf_counter()
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        BERT_MODEL_NAME,
+        cache_dir=MODEL_CACHE_DIR,
+    )
+
     model = AutoModel.from_pretrained(
         BERT_MODEL_NAME,
         output_attentions=True,
+        cache_dir=MODEL_CACHE_DIR,
     ).to(DEVICE)
 
     model.eval()
+
+    logger.info(
+        "BERT loaded successfully in %.2f seconds",
+        time.perf_counter() - start_time,
+    )
+
     return tokenizer, model
 
 
 @lru_cache(maxsize=1)
 def load_gpt2():
-    logger.info("Loading GPT-2: %s", GPT2_MODEL_NAME)
+    """Load and cache the GPT-2 tokenizer and causal language model."""
 
-    tokenizer = AutoTokenizer.from_pretrained(GPT2_MODEL_NAME)
+    logger.info("Loading GPT-2 model: %s", GPT2_MODEL_NAME)
+    start_time = time.perf_counter()
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        GPT2_MODEL_NAME,
+        cache_dir=MODEL_CACHE_DIR,
+    )
+
     model = AutoModelForCausalLM.from_pretrained(
-        GPT2_MODEL_NAME
+        GPT2_MODEL_NAME,
+        cache_dir=MODEL_CACHE_DIR,
     ).to(DEVICE)
 
+    # GPT-2 does not define a separate padding token by default.
     tokenizer.pad_token = tokenizer.eos_token
     model.config.pad_token_id = tokenizer.eos_token_id
 
     model.eval()
+
+    logger.info(
+        "GPT-2 loaded successfully in %.2f seconds",
+        time.perf_counter() - start_time,
+    )
+
     return tokenizer, model
 
 
 @lru_cache(maxsize=1)
 def load_flan_t5():
-    logger.info("Loading FLAN-T5: %s", FLAN_T5_MODEL_NAME)
+    """Load and cache the FLAN-T5 sequence-to-sequence model."""
 
-    tokenizer = AutoTokenizer.from_pretrained(FLAN_T5_MODEL_NAME)
+    logger.info("Loading FLAN-T5 model: %s", FLAN_T5_MODEL_NAME)
+    start_time = time.perf_counter()
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        FLAN_T5_MODEL_NAME,
+        cache_dir=MODEL_CACHE_DIR,
+    )
+
     model = AutoModelForSeq2SeqLM.from_pretrained(
-        FLAN_T5_MODEL_NAME
+        FLAN_T5_MODEL_NAME,
+        cache_dir=MODEL_CACHE_DIR,
     ).to(DEVICE)
 
     model.eval()
+
+    logger.info(
+        "FLAN-T5 loaded successfully in %.2f seconds",
+        time.perf_counter() - start_time,
+    )
+
     return tokenizer, model
 
 
 @lru_cache(maxsize=1)
 def load_mt5():
-    logger.info("Loading mT5: %s", MT5_MODEL_NAME)
+    """Load and cache the multilingual mT5 model."""
 
-    tokenizer = AutoTokenizer.from_pretrained(MT5_MODEL_NAME)
+    logger.info("Loading mT5 model: %s", MT5_MODEL_NAME)
+    start_time = time.perf_counter()
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        MT5_MODEL_NAME,
+        cache_dir=MODEL_CACHE_DIR,
+    )
+
     model = AutoModelForSeq2SeqLM.from_pretrained(
-        MT5_MODEL_NAME
+        MT5_MODEL_NAME,
+        cache_dir=MODEL_CACHE_DIR,
     ).to(DEVICE)
 
     model.eval()
+
+    logger.info(
+        "mT5 loaded successfully in %.2f seconds",
+        time.perf_counter() - start_time,
+    )
+
     return tokenizer, model
 
 
 # =====================================================
-# COMMON UTILITIES
+# 3. COMMON UTILITIES
 # =====================================================
 
 def validate_text(text: str):
+    """Ensure that the supplied input contains valid text."""
+
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Input text cannot be empty")
 
 
 def validate_generation_length(max_new_tokens: int):
+    """Validate the maximum number of tokens to generate."""
+
     if not 1 <= max_new_tokens <= MAX_GENERATION_TOKENS:
         raise ValueError(
             f"max_new_tokens must be between 1 and "
@@ -117,14 +205,18 @@ def validate_generation_length(max_new_tokens: int):
 
 
 def get_latency(start_time: float) -> float:
+    """Calculate elapsed inference time in milliseconds."""
+
     return round((time.perf_counter() - start_time) * 1000, 2)
 
 
 # =====================================================
-# 1. ENCODER-ONLY TRANSFORMER - BERT
+# 4. ENCODER-ONLY TRANSFORMER - BERT
 # =====================================================
 
 def encode_text(text: str):
+    """Encode input text and return BERT representation details."""
+
     validate_text(text)
 
     tokenizer, model = load_bert()
@@ -155,6 +247,7 @@ def encode_text(text: str):
         inputs["input_ids"][0].tolist()
     )
 
+    # Calculate a mean-pooled embedding while ignoring padding tokens.
     attention_mask = inputs["attention_mask"].unsqueeze(-1)
 
     pooled_embedding = (
@@ -187,7 +280,7 @@ def encode_text(text: str):
 
 
 # =====================================================
-# 2. DECODER-ONLY TRANSFORMER - GPT-2
+# 5. DECODER-ONLY TRANSFORMER - GPT-2
 # TEXT GENERATION
 # =====================================================
 
@@ -198,6 +291,8 @@ def generate_text(
     temperature: float = 0.7,
     top_p: float = 0.9,
 ):
+    """Generate text using the GPT-2 causal language model."""
+
     validate_text(text)
     validate_generation_length(max_new_tokens)
 
@@ -267,14 +362,15 @@ def generate_text(
 
 
 # =====================================================
-# 3. ENCODER-DECODER TRANSFORMER - FLAN-T5
-# INSTRUCTION-BASED TEXT GENERATION
+# 6. ENCODER-DECODER TRANSFORMER - FLAN-T5
 # =====================================================
 
 def seq2seq_generate(
     text: str,
     max_new_tokens: int = 100,
 ):
+    """Generate instruction-based text using FLAN-T5."""
+
     validate_text(text)
     validate_generation_length(max_new_tokens)
 
@@ -297,7 +393,7 @@ def seq2seq_generate(
         output_ids = model.generate(
             **inputs,
             max_new_tokens=max_new_tokens,
-            num_beams=4,
+            num_beams=settings.TRANSFORMER_SEQ2SEQ_NUM_BEAMS,
             early_stopping=True,
         )
 
@@ -321,7 +417,7 @@ def seq2seq_generate(
 
 
 # =====================================================
-# 4. ENCODER-DECODER TRANSFORMER - mT5
+# 7. ENCODER-DECODER TRANSFORMER - mT5
 # MULTILINGUAL ENGLISH-PIVOT TRANSLATION
 # =====================================================
 
@@ -331,6 +427,8 @@ def translate_text(
     target_language: str,
     max_new_tokens: int = 100,
 ):
+    """Translate text between English and a supported language."""
+
     validate_text(text)
     validate_generation_length(max_new_tokens)
 
@@ -389,7 +487,7 @@ def translate_text(
         output_ids = model.generate(
             **inputs,
             max_new_tokens=max_new_tokens,
-            num_beams=4,
+            num_beams=settings.TRANSFORMER_TRANSLATION_NUM_BEAMS,
             early_stopping=True,
         )
 
@@ -410,13 +508,13 @@ def translate_text(
         "input_token_count": inputs["input_ids"].shape[1],
         "generated_token_count": output_ids.shape[1],
         "generation_method": "beam_search",
-        "num_beams": 4,
+        "num_beams": settings.TRANSFORMER_TRANSLATION_NUM_BEAMS,
         "inference_latency_ms": get_latency(start_time),
     }
 
 
 # =====================================================
-# 5. AUTOREGRESSIVE GENERATION - GPT-2
+# 8. AUTOREGRESSIVE GENERATION - GPT-2
 # SIX DECODING STRATEGIES
 # =====================================================
 
@@ -431,6 +529,8 @@ SUPPORTED_STRATEGIES = {
 
 
 def _filter_top_k(logits: torch.Tensor, top_k: int):
+    """Retain only the top-k token logits."""
+
     if top_k < 1:
         raise ValueError("top_k must be greater than zero")
 
@@ -445,6 +545,8 @@ def _filter_top_k(logits: torch.Tensor, top_k: int):
 
 
 def _filter_top_p(logits: torch.Tensor, top_p: float):
+    """Retain tokens until the cumulative probability reaches top-p."""
+
     if not 0 < top_p <= 1:
         raise ValueError("top_p must be between 0 and 1")
 
@@ -493,6 +595,8 @@ def demonstrate_autoregressive_generation(
     top_p: float = 0.9,
     num_beams: int = 3,
 ):
+    """Demonstrate GPT-2 autoregressive generation strategies."""
+
     validate_text(text)
     validate_generation_length(max_new_tokens)
 
@@ -527,6 +631,7 @@ def demonstrate_autoregressive_generation(
     input_ids = inputs["input_ids"].to(DEVICE)
     sequence_length = input_ids.shape[1]
 
+    # Illustrate unrestricted attention versus causal attention.
     unrestricted_mask = torch.ones(
         (sequence_length, sequence_length),
         dtype=torch.int64,
@@ -544,6 +649,7 @@ def demonstrate_autoregressive_generation(
         ),
     }
 
+    # Beam search uses the Transformers generation implementation.
     if strategy == "beam_search":
         with torch.inference_mode():
             output_ids = model.generate(
@@ -583,6 +689,7 @@ def demonstrate_autoregressive_generation(
             "inference_latency_ms": get_latency(start_time),
         }
 
+    # Generate one token at a time for the other five strategies.
     generated_ids = input_ids.clone()
     generation_steps = []
 
@@ -597,9 +704,7 @@ def demonstrate_autoregressive_generation(
 
         logits = outputs.logits[:, -1, :]
 
-        if strategy == "greedy":
-            filtered_logits = logits
-        elif strategy == "random":
+        if strategy in {"greedy", "random"}:
             filtered_logits = logits
         elif strategy == "temperature":
             filtered_logits = logits / temperature
